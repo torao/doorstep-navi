@@ -2,40 +2,35 @@ import axios from "axios";
 import { getCache } from "./cache.js";
 import OpenAI from "openai";
 
-export async function getNews(apiKey, chatGptApiKey) {
-  const url = `https://newsapi.org/v2/top-headlines?country=jp&category=general&apiKey=${apiKey}`;
+// NHK ニュース 主要ニュースの RSS (API キー不要)
+// NewsAPI の top-headlines?country=jp は日本の記事を返さなくなった (status: ok, totalResults: 0) ため置き換えた。
+const NEWS_RSS_URL = "https://www.nhk.or.jp/rss/news/cat0.xml";
+
+export async function getNews(chatGptApiKey) {
   try {
 
     // ニュースデータの取得
-    // 開発者アカウントでは 24h で 100req が許可されている。それを超過すると 429 レスポンスが返る。
-    const data = await getCache("newsapi", async () => {
-      try {
-        const response = await axios.get(url);
-        return response.data;
-      } catch (e) {
-        if (e.response.data.code === "rateLimited") {
-          return e.response.data;
-        }
-        throw e;
-      }
-    }, 0, 0, 0, 1, 0);
-    if (data.status !== "ok") {
-      throw new Error(`${data.message}`);
+    const items = await getCache("nhk-news", async () => {
+      const response = await axios.get(NEWS_RSS_URL, { responseType: "text", timeout: 30 * 1000 });
+      return parseRssItems(response.data);
+    }, 0, 0, 0, 0, 30);
+    if (items.length === 0) {
+      throw new Error("ニュース記事を取得できませんでした。");
     }
 
     // ニュースデータを整形
-    const articles = data.articles.filter((article) => article.title !== null).map((article) => {
+    const articles = items.map((item) => {
       return {
-        title: toHalfWidth(article.title),
-        description: toHalfWidth(article.description),
-        url: article.url,
-        image: article.urlToImage,
+        title: toHalfWidth(item.title),
+        description: toHalfWidth(item.description),
+        url: item.link,
+        image: null,
       };
     });
 
     // ニュースの要約を作成
     const summary = await getCache("chatgpt-news", async () => {
-      return summarize(chatGptApiKey, data.articles);
+      return summarize(chatGptApiKey, items);
     }, 0, 0, 0, 1, 0);
 
     return {
@@ -57,13 +52,35 @@ export async function getNews(apiKey, chatGptApiKey) {
   }
 }
 
+// RSS 2.0 の <item> から title, link, description を取り出す
+function parseRssItems(xml) {
+  const text = (item, tag) => {
+    const m = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`).exec(item);
+    if (m === null) {
+      return null;
+    }
+    return m[1]
+      .replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, "$1")
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;|&apos;/g, "'")
+      .replace(/&amp;/g, "&")
+      .trim();
+  };
+  return [...xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/g)]
+    .map((m) => ({
+      title: text(m[1], "title"),
+      link: text(m[1], "link"),
+      description: text(m[1], "description"),
+    }))
+    .filter((item) => item.title !== null && item.title.length > 0);
+}
+
 // ChatGTP によるニュースの要約
 async function summarize(apiKey, articles) {
-  if (articles.length === 0) {
-    return "ニュース記事を取得できませんでした。";
+  if (articles.length === 0 || !apiKey) {
+    return null;
   }
-  const openai = new OpenAI({ apiKey: apiKey });
   try {
+    const openai = new OpenAI({ apiKey: apiKey });
     const completion = await openai.chat.completions.create({
       messages: [
         {
@@ -75,14 +92,14 @@ async function summarize(apiKey, articles) {
         },
         {
           role: "user",
-          content: articles.filter(a => a.description !== null).map(a => a.description.replace("\n", " ")).join("\n")
+          content: articles.filter(a => a.description !== null).map(a => a.description.replace(/\s+/g, " ")).join("\n")
         }
       ],
       model: "gpt-4o"
     });
     return completion.choices[0].message.content.trim();
   } catch (e) {
-    if (typeof e.code !== undefined && e.code === "insufficient_quota") {
+    if (e.code === "insufficient_quota") {
       console.error(new Date().toLocaleString("ja-JP") + " WARN: " + e);
     } else {
       console.error(new Date().toLocaleString("ja-JP") + " OpenAI", e);
