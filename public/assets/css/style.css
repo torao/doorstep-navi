@@ -5,7 +5,7 @@ body {
   height: 100%;
   background-color: white;
   font-size: 1.6rem;
-  font-family: Verdana, Geneva, Tahoma, "Meiryo", sans-serif, "Noto Color Emoji";
+  font-family: Verdana, Geneva, Tahoma, "Meiryo", "DejaVu Sans", sans-serif, "Noto Color Emoji";
 }
 
 .container-fluid {
@@ -71,7 +71,7 @@ body {
   top: -13rem;
   font-size: 12rem;
   font-weight: bold;
-  font-family: Tahoma, "Meiryo", sans-serif, "Noto Color Emoji";
+  font-family: Tahoma, "Meiryo", "DejaVu Sans", sans-serif, "Noto Color Emoji";
 }
 
 #calendar .calendar-day-of-week {
