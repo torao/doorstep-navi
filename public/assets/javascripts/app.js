@@ -61,7 +61,7 @@
             dc.textContent = "・";
           } else {
             td.setAttribute("id", dateId(year, month, day));
-            if (month === now.getMonth() + 1 && day === now.getDate()) {
+            if (year === now.getFullYear() && month === now.getMonth() + 1 && day === now.getDate()) {
               td.classList.add("calendar-today");
             }
             if (getHoliday(new Date(year, month - 1, day), calendar.holidays)) {
@@ -78,7 +78,9 @@
       $.getElementById(target).appendChild(caption);
     }
     setCalendar(year, month, "calendar-this-month");
-    setCalendar(year, month + 1, "calendar-next-month");
+    // 翌月 (12 月の場合は翌年 1 月)
+    const next = new Date(year, month, 1);
+    setCalendar(next.getFullYear(), next.getMonth() + 1, "calendar-next-month");
 
     // 7日以内のスケジュールを表示
     const limit = new Date();
