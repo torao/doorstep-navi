@@ -112,9 +112,9 @@ async function getWeatherFromTenkiJp() {
     console.error(`[weather ${new Date().toLocaleString("ja-JP")}]:`, error);
   });
 
-  // tenki.jp 墨田区 3時間天気
+  // tenki.jp 北区 (赤羽) 3時間天気
   page.setDefaultNavigationTimeout(60 * 1000);
-  await page.goto("https://tenki.jp/forecast/3/16/4410/13107/3hours.html");
+  await page.goto("https://tenki.jp/forecast/3/16/4410/13117/3hours.html");
   async function getByThreeHours(tableId, date) {
     return page.evaluate((tableId, date) => {
       const hours3 = [];
@@ -179,8 +179,8 @@ async function getWeatherFromTenkiJp() {
       .concat(await getByThreeHours("forecast-point-3h-tomorrow", tomorrow))
   })();
 
-  // tenki.jp 墨田区 2週間天気
-  await page.goto("https://tenki.jp/forecast/3/16/4410/13107/10days.html");
+  // tenki.jp 北区 (赤羽) 2週間天気
+  await page.goto("https://tenki.jp/forecast/3/16/4410/13117/10days.html");
   const daily = await page.evaluate(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -338,11 +338,58 @@ function getWeatherIcon(daily, desc, tm, temp, rain) {
       case "13d":
       case "13n":
       case "雪":
-        return "cloud-snow-fill";
-      default:
-        console.error(`[${new Date().toLocaleString("ja-JP")}]Error: Unsupported weather identifier: "${desc}"`);
-        return `#${desc}`;
+        extreme = true;
+        return "cloud-snow";
+      default: {
+        // tenki.jp の「雪時々止む」「曇のち雪」「雨か雪」のような組み合わせ表記をキーワードで判定する
+        const guessed = guessWeatherSymbol(desc, daily || isDaytime(tm), rain);
+        if (guessed === null) {
+          console.error(`[${new Date().toLocaleString("ja-JP")}]Error: Unsupported weather identifier: "${desc}"`);
+          return "cloud";
+        }
+        extreme = extreme || guessed.extreme;
+        return guessed.symbol;
+      }
     }
   })();
-  return symbol + (extreme ? "-fill" : "");
+  return extreme && !symbol.endsWith("-fill") ? `${symbol}-fill` : symbol;
+}
+
+// 対応表にない天気の表記を、含まれる天気のキーワードからアイコンに対応させる
+// 「AのちB」「A時々B」「A一時B」「AかB」の A を主な天気とみなす
+function guessWeatherSymbol(desc, daytime, rain) {
+  if (typeof desc !== "string" || desc.length === 0) {
+    return null;
+  }
+  const primary = desc.split(/のち|時々|一時|か|または/)[0];
+  const has = (word) => desc.includes(word);
+  if (has("雷")) {
+    return { symbol: "cloud-lightning", extreme: false };
+  }
+  if (has("雹") || has("あられ")) {
+    return { symbol: "cloud-hail", extreme: true };
+  }
+  if (has("みぞれ") || (has("雪") && has("雨"))) {
+    return { symbol: "cloud-sleet", extreme: true };
+  }
+  if (has("雪")) {
+    return { symbol: "cloud-snow", extreme: true };
+  }
+  if (has("雨")) {
+    // 晴や曇の合間に降るだけなら小雨のアイコンにする
+    if (!primary.includes("雨") && /時々|一時/.test(desc)) {
+      return { symbol: "cloud-drizzle", extreme: false };
+    }
+    return { symbol: rain >= 10 ? "cloud-rain-heavy" : "cloud-rain", extreme: true };
+  }
+  if (has("霧")) {
+    return { symbol: "cloud-haze", extreme: false };
+  }
+  if (has("曇")) {
+    return { symbol: has("晴") ? (daytime ? "cloud-sun" : "cloud-moon") : "cloud", extreme: false };
+  }
+  if (has("晴")) {
+    return { symbol: daytime ? "sun" : "moon", extreme: false };
+  }
+  return null;
 }
